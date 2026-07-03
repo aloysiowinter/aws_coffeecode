@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  CloudFormation template to provision a simple EC2 Web Server for CoffeeCode.
+  This template installs Apache HTTP Server and the AWS CodeDeploy agent on startup.
+  It is compatible with AWS Academy Learner Labs.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    Description: EC2 Instance type for the web server.
+
+  AmiId:
+    Type: "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>"
+    Default: "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+    Description: SSM Parameter path to resolve the latest Amazon Linux 2023 AMI.
+
+  InstanceProfileName:
+    Type: String
+    Default: "LabInstanceProfile"
+    Description: >
+      The name of the pre-existing IAM Instance Profile to attach to the EC2 instance.
+      In AWS Academy Learner Labs, this profile is pre-created and named 'LabInstanceProfile'.
+
+
+Resources:
+  # Security Group: Allow HTTP inbound from anywhere (Port 80)
+  # Excludes SSH (Port 22) since Session Manager can be used instead
+  WebServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow inbound HTTP traffic
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: App
+          Value: CoffeeCode
+        - Key: Name
+          Value: CoffeeCodeSecurityGroup
+
+  # EC2 Instance
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref AmiId
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
+      IamInstanceProfile: !Ref InstanceProfileName
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -e
+
+          # Direct all outputs and errors to a log file for debugging
+          exec > >(tee /var/log/user-data.log|logger -t user-data -s 2>/dev/console) 2>&1
+
+          echo "=== STARTING USERDATA SCRIPT ==="
+
+          # 1. Update OS packages
+          echo "Updating OS packages..."
+          dnf update -y
+
+          # 2. Install Apache HTTP Server
+          echo "Installing Apache (httpd)..."
+          dnf install -y httpd
+
+          # 3. Create a temporary placeholder index page
+          echo "Creating default index page..."
+          mkdir -p /var/www/html
+          cat <<EOF > /var/www/html/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <title>CoffeeCode | Server Ready</title>
+              <style>
+                  body {
+                      font-family: system-ui, sans-serif;
+                      background-color: #FDFBF7;
+                      color: #2C1C18;
+                      display: flex;
+                      justify-content: center;
+                      align-items: center;
+                      height: 100vh;
+                      margin: 0;
+                  }
+                  .card {
+                      background-color: #FFFFFF;
+                      border: 1px solid #E8DFDA;
+                      padding: 40px;
+                      border-radius: 12px;
+                      box-shadow: 0 8px 24px rgba(44, 28, 24, 0.05);
+                      text-align: center;
+                      max-width: 500px;
+                  }
+                  h1 { color: #B25329; margin-top: 0; }
+                  p { color: #634F4A; line-height: 1.6; }
+                  .status-badge {
+                      display: inline-block;
+                      background-color: #F7EDE8;
+                      color: #B25329;
+                      padding: 6px 16px;
+                      border-radius: 20px;
+                      font-weight: bold;
+                      font-size: 0.9rem;
+                      margin-top: 15px;
+                  }
+              </style>
+          </head>
+          <body>
+              <div class="card">
+                  <h1>Instance Successfully Provisioned!</h1>
+                  <p>The EC2 instance is online and Apache is running.</p>
+                  <p><strong>CodeDeploy Status:</strong> Awaiting the initial application deployment deployment hook.</p>
+                  <div class="status-badge">Ready for CodeDeploy</div>
+              </div>
+          </body>
+          </html>
+          EOF
+
+          # 4. Enable and start Apache
+          echo "Enabling and starting Apache service..."
+          systemctl enable httpd
+          systemctl start httpd
+
+          # 5. Install dependencies for CodeDeploy Agent
+          echo "Installing ruby and wget..."
+          dnf install -y ruby wget
+
+          # 6. Retrieve AWS Region from Instance Metadata (IMDSv2)
+          echo "Retrieving region metadata..."
+          IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+          AWS_REGION=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+
+          # Fallback to us-east-1 if metadata fails
+          if [ -z "$AWS_REGION" ]; then
+              echo "Failed to get region from metadata, falling back to us-east-1"
+              AWS_REGION="us-east-1"
+          fi
+
+          # 7. Download and install CodeDeploy Agent
+          echo "Downloading CodeDeploy Agent installer for region $AWS_REGION..."
+          cd /home/ec2-user
+          wget "https://aws-codedeploy-${!AWS_REGION}.s3.${!AWS_REGION}.amazonaws.com/latest/install"
+          chmod +x ./install
+
+          echo "Running installer..."
+          ./install auto
+
+          # 8. Start and enable CodeDeploy Agent
+          echo "Enabling and starting CodeDeploy Agent..."
+          systemctl enable codedeploy-agent
+          systemctl start codedeploy-agent
+
+          echo "=== USERDATA SCRIPT COMPLETED ==="
+      Tags:
+        - Key: App
+          Value: CoffeeCode
+        - Key: Name
+          Value: CoffeeCodeWebServer
+
+
+Outputs:
+  InstanceId:
+    Description: The EC2 Instance ID
+    Value: !Ref EC2Instance
+
+  PublicIp:
+    Description: The Public IP Address of the Web Server
+    Value: !GetAtt EC2Instance.PublicIp
+
+  PublicDns:
+    Description: The Public DNS of the Web Server
+    Value: !GetAtt EC2Instance.PublicDnsName
+
+  WebsiteURL:
+    Description: The URL to access the deployed CoffeeCode website
+    Value: !Sub
+      - "http://${PublicDnsName}"
+      - PublicDnsName: !GetAtt EC2Instance.PublicDnsName
