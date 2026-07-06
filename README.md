@@ -2,7 +2,7 @@
 
 This project demonstrates how to set up a fully automated CI/CD pipeline to deploy a responsive, static developer-themed website (**CoffeeCode**) onto an AWS EC2 instance. 
 
-The infrastructure is provisioned using **AWS CloudFormation**, and the pipeline automates builds and deployments using **AWS CodeCommit**, **AWS CodePipeline**, **AWS CodeBuild**, and **AWS CodeDeploy**.
+The infrastructure is provisioned using **AWS CloudFormation**, and the pipeline automates deployments using **AWS CodeCommit**, **AWS CodePipeline**, and **AWS CodeDeploy** (bypassing CodeBuild to ensure compatibility with AWS Academy Learner Lab permission restrictions).
 
 ---
 
@@ -22,8 +22,8 @@ The infrastructure is provisioned using **AWS CloudFormation**, and the pipeline
 ## Project Overview
 
 This project serves as a hands-on guide to implementing:
-*   **Infrastructure as Code**: Automating all resources (EC2, S3, CodeCommit, CodePipeline, CodeBuild, CodeDeploy) using a single CloudFormation template.
-*   **Git-Driven CI/CD**: Pushing changes to AWS CodeCommit triggers CodePipeline, which builds and deploys to the web server automatically.
+*   **Infrastructure as Code**: Automating resources (EC2, S3, CodeCommit, CodePipeline, CodeDeploy) using a single CloudFormation template.
+*   **Git-Driven CI/CD**: Pushing changes to AWS CodeCommit triggers CodePipeline, which pulls the code and triggers CodeDeploy to deploy to the web server automatically.
 *   **Security (No SSH/Port 22)**: Relying on Systems Manager (SSM) Session Manager for EC2 console access and CodeCommit credential helpers instead of SSH keys.
 *   **Amazon Linux 2023**: Standard modern web hosting using Apache HTTP Server.
 
@@ -44,7 +44,7 @@ aws-restaurant-site/
 │   ├── after_install.sh   # CodeDeploy Hook: Sets owner and file/folder permissions
 │   └── start_server.sh    # CodeDeploy Hook: Enables and restarts Apache httpd
 ├── appspec.yml            # CodeDeploy specification file
-├── buildspec.yml          # CodeBuild packaging configuration
+├── buildspec.yml          # CodeBuild packaging configuration (kept for reference; not used by the simplified pipeline)
 └── README.md              # Project documentation and guide
 ```
 
@@ -72,9 +72,7 @@ graph TD
     C -->|Push| D(AWS CodeCommit Repository)
     D -->|Poll Trigger| E(AWS CodePipeline)
     E -->|1. Source| D
-    E -->|2. Build & Package| F(AWS CodeBuild)
-    F -->|Uploads Zip| G(S3 Artifact Bucket)
-    E -->|3. Deploy| H(AWS CodeDeploy)
+    E -->|2. Deploy| H(AWS CodeDeploy)
     H -->|Deploys to| I(Amazon EC2 Instance)
 ```
 
@@ -83,8 +81,7 @@ graph TD
 3.  **Cloud9 Import**: Inside AWS Cloud9, the developer pulls from GitHub.
 4.  **AWS Push**: The developer pushes from Cloud9 to AWS CodeCommit.
 5.  **CodePipeline Trigger**: Pushing to CodeCommit automatically triggers AWS CodePipeline.
-6.  **CodeBuild Execution**: CodePipeline invokes CodeBuild to package the source files.
-7.  **CodeDeploy Rollout**: CodeDeploy takes the build artifact, copies files from `site/` to `/var/www/html/` on the EC2 instance, and executes the lifecycle scripts.
+6.  **CodeDeploy Rollout**: CodePipeline pulls the source code directly from CodeCommit and passes it to CodeDeploy, which copies files from `site/` to `/var/www/html/` on the EC2 instance and executes the lifecycle scripts.
 
 ---
 
@@ -209,6 +206,7 @@ cat /var/log/user-data.log
 
 ## AWS Academy Limitations
 
+*   **CodeBuild Restriction**: AWS Academy Learner Labs enforce an explicit deny policy on `codebuild:CreateProject`. To bypass this, the pipeline was simplified to remove the CodeBuild stage completely, allowing the CodeCommit source artifact to be deployed directly via CodeDeploy.
 *   **IAM Policies & Roles**: Creating custom IAM resources is prohibited in learner accounts. To prevent authorization failures, all pipeline stages reuse the pre-existing role `LabRole` (`arn:aws:iam::${AWS::AccountId}:role/LabRole`), and the EC2 instance uses `LabInstanceProfile`.
 *   **EventBridge Restrictions**: EventBridge rules to detect CodeCommit changes can be restricted. To circumvent this, the pipeline is configured with `PollForSourceChanges: true`, allowing CodePipeline to securely monitor changes directly.
 *   **Pipeline Limit**: AWS Academy accounts are restricted to limited resources. Always clean up and delete the stack when not in use:

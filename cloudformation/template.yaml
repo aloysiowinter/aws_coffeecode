@@ -32,6 +32,16 @@ Parameters:
     Default: "main"
     Description: The branch name of the repository to trigger the pipeline.
 
+  CodeDeployApplicationName:
+    Type: String
+    Default: "CoffeeCodeApplication"
+    Description: The name of the existing AWS CodeDeploy application to target.
+
+  CodeDeployDeploymentGroupName:
+    Type: String
+    Default: "CoffeeCodeDeploymentGroup"
+    Description: The name of the existing AWS CodeDeploy deployment group to target.
+
 
 Resources:
   # Security Group: Allow HTTP inbound from anywhere (Port 80)
@@ -185,43 +195,6 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-  # AWS CodeBuild Project
-  CodeBuildProject:
-    Type: AWS::CodeBuild::Project
-    Properties:
-      Name: CoffeeCodeBuild
-      Description: "CodeBuild project to package CoffeeCode files"
-      ServiceRole: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
-      Artifacts:
-        Type: CODEPIPELINE
-      Environment:
-        Type: LINUX_CONTAINER
-        ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
-      Source:
-        Type: CODEPIPELINE
-      TimeoutInMinutes: 10
-
-  # AWS CodeDeploy Application
-  CodeDeployApplication:
-    Type: AWS::CodeDeploy::Application
-    Properties:
-      ApplicationName: CoffeeCodeApplication
-      ComputePlatform: Server
-
-  # AWS CodeDeploy Deployment Group
-  CodeDeployDeploymentGroup:
-    Type: AWS::CodeDeploy::DeploymentGroup
-    Properties:
-      ApplicationName: !Ref CodeDeployApplication
-      DeploymentGroupName: CoffeeCodeDeploymentGroup
-      ServiceRoleArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
-      DeploymentConfigName: CodeDeployDefault.OneAtATime
-      Ec2TagFilters:
-        - Key: Name
-          Value: CoffeeCodeWebServer
-          Type: KEY_AND_VALUE
-
   # AWS CodePipeline
   CodePipelinePipeline:
     Type: AWS::CodePipeline::Pipeline
@@ -247,21 +220,6 @@ Resources:
               OutputArtifacts:
                 - Name: SourceArtifact
               RunOrder: 1
-        - Name: Build
-          Actions:
-            - Name: BuildAction
-              ActionTypeId:
-                Category: Build
-                Owner: AWS
-                Version: "1"
-                Provider: CodeBuild
-              Configuration:
-                ProjectName: !Ref CodeBuildProject
-              InputArtifacts:
-                - Name: SourceArtifact
-              OutputArtifacts:
-                - Name: BuildArtifact
-              RunOrder: 1
         - Name: Deploy
           Actions:
             - Name: DeployAction
@@ -271,10 +229,10 @@ Resources:
                 Version: "1"
                 Provider: CodeDeploy
               Configuration:
-                ApplicationName: !Ref CodeDeployApplication
-                DeploymentGroupName: !Ref CodeDeployDeploymentGroup
+                ApplicationName: !Ref CodeDeployApplicationName
+                DeploymentGroupName: !Ref CodeDeployDeploymentGroupName
               InputArtifacts:
-                - Name: BuildArtifact
+                - Name: SourceArtifact
               RunOrder: 1
 
 Outputs:
@@ -306,4 +264,4 @@ Outputs:
 
   CodeDeployApplicationName:
     Description: "The name of the CodeDeploy application"
-    Value: !Ref CodeDeployApplication
+    Value: !Ref CodeDeployApplicationName
