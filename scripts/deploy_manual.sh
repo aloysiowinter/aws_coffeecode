@@ -39,6 +39,22 @@ fi
 
 # Step 2: Package the website and deploy scripts
 echo -e "${YELLOW}Creating deployment ZIP archive (${ZIP_NAME})...${NC}"
+
+if [ ! -d "site" ]; then
+  echo -e "${RED}Error: site/ directory not found.${NC}"
+  echo "The website files must exist and must not be ignored by Git."
+  exit 1
+fi
+
+if [ ! -f "site/index.html" ]; then
+  echo -e "${RED}Error: site/index.html not found.${NC}"
+  exit 1
+fi
+
+if [ ! -f "site/styles.css" ]; then
+  echo -e "${YELLOW}Warning: site/styles.css not found.${NC}"
+fi
+
 if [ -f "$ZIP_NAME" ]; then
   rm "$ZIP_NAME"
 fi

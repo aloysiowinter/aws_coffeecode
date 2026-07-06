@@ -106,6 +106,26 @@ graph TD
 
 After pulling the project from GitHub into your Cloud9 environment, run the following steps.
 
+### Step 0: Track Static Website Files (Required)
+The static website files under the `site/` folder must be tracked by Git and not ignored. Verify and commit them:
+```bash
+# Verify status and identify if any files are ignored
+git status
+git check-ignore -v site/index.html || true
+
+# Force-add the site directory if it was previously ignored
+git add -f site/
+
+# Commit and push tracking changes to GitHub
+git add .gitignore site/
+git commit -m "fix: track static website files"
+git push origin main
+
+# Sync with CodeCommit and trigger deploy
+./scripts/push_codecommit.sh
+./scripts/deploy_manual.sh
+```
+
 ### Step 1: Provision Infrastructure
 Deploy the CloudFormation stack to provision the EC2 web server, security group, and S3 artifact bucket:
 ```bash
