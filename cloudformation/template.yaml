@@ -22,6 +22,16 @@ Parameters:
       The name of the pre-existing IAM Instance Profile to attach to the EC2 instance.
       In AWS Academy Learner Labs, this profile is pre-created and named 'LabInstanceProfile'.
 
+  CodeCommitRepositoryName:
+    Type: String
+    Default: "CoffeeCodeRepository"
+    Description: The name of the AWS CodeCommit repository to create and track.
+
+  CodeCommitBranchName:
+    Type: String
+    Default: "main"
+    Description: The branch name of the repository to trigger the pipeline.
+
 
 Resources:
   # Security Group: Allow HTTP inbound from anywhere (Port 80)
@@ -164,6 +174,115 @@ Resources:
         - Key: Name
           Value: CoffeeCodeWebServer
 
+  # AWS CodeCommit Repository
+  CodeCommitRepository:
+    Type: AWS::CodeCommit::Repository
+    Properties:
+      RepositoryName: !Ref CodeCommitRepositoryName
+      RepositoryDescription: "CodeCommit repository hosting the CoffeeCode project"
+
+  # S3 Bucket for CodePipeline artifacts
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "coffeecode-artifacts-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # AWS CodeBuild Project
+  CodeBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: CoffeeCodeBuild
+      Description: "CodeBuild project to package CoffeeCode files"
+      ServiceRole: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+      Source:
+        Type: CODEPIPELINE
+      TimeoutInMinutes: 10
+
+  # AWS CodeDeploy Application
+  CodeDeployApplication:
+    Type: AWS::CodeDeploy::Application
+    Properties:
+      ApplicationName: CoffeeCodeApplication
+      ComputePlatform: Server
+
+  # AWS CodeDeploy Deployment Group
+  CodeDeployDeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Properties:
+      ApplicationName: !Ref CodeDeployApplication
+      DeploymentGroupName: CoffeeCodeDeploymentGroup
+      ServiceRoleArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
+      DeploymentConfigName: CodeDeployDefault.OneAtATime
+      Ec2TagFilters:
+        - Key: Name
+          Value: CoffeeCodeWebServer
+          Type: KEY_AND_VALUE
+
+  # AWS CodePipeline
+  CodePipelinePipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: CoffeeCodePipeline
+      RoleArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: SourceAction
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Version: "1"
+                Provider: CodeCommit
+              Configuration:
+                RepositoryName: !GetAtt CodeCommitRepository.Name
+                BranchName: !Ref CodeCommitBranchName
+                PollForSourceChanges: true
+              OutputArtifacts:
+                - Name: SourceArtifact
+              RunOrder: 1
+        - Name: Build
+          Actions:
+            - Name: BuildAction
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Version: "1"
+                Provider: CodeBuild
+              Configuration:
+                ProjectName: !Ref CodeBuildProject
+              InputArtifacts:
+                - Name: SourceArtifact
+              OutputArtifacts:
+                - Name: BuildArtifact
+              RunOrder: 1
+        - Name: Deploy
+          Actions:
+            - Name: DeployAction
+              ActionTypeId:
+                Category: Deploy
+                Owner: AWS
+                Version: "1"
+                Provider: CodeDeploy
+              Configuration:
+                ApplicationName: !Ref CodeDeployApplication
+                DeploymentGroupName: !Ref CodeDeployDeploymentGroup
+              InputArtifacts:
+                - Name: BuildArtifact
+              RunOrder: 1
 
 Outputs:
   InstanceId:
@@ -183,3 +302,15 @@ Outputs:
     Value: !Sub
       - "http://${PublicDnsName}"
       - PublicDnsName: !GetAtt EC2Instance.PublicDnsName
+
+  CodeCommitCloneUrlHttp:
+    Description: "The HTTP Clone URL for the CodeCommit repository"
+    Value: !GetAtt CodeCommitRepository.CloneUrlHttp
+
+  CodePipelineName:
+    Description: "The name of the CodePipeline pipeline"
+    Value: !Ref CodePipelinePipeline
+
+  CodeDeployApplicationName:
+    Description: "The name of the CodeDeploy application"
+    Value: !Ref CodeDeployApplication

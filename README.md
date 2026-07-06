@@ -1,6 +1,8 @@
-# CoffeeCode AWS Deployment Project
+# CoffeeCode AWS CI/CD Pipeline Deployment
 
-This learning project demonstrates how to deploy a responsive static website for a fictional coffee shop called **CoffeeCode** onto an AWS EC2 instance. The infrastructure is defined using AWS CloudFormation, and the application files are deployed via AWS CodeDeploy.
+This project demonstrates how to set up a fully automated CI/CD pipeline to deploy a responsive, static developer-themed website (**CoffeeCode**) onto an AWS EC2 instance. 
+
+The infrastructure is provisioned using **AWS CloudFormation**, and the pipeline automates builds and deployments using **AWS CodeCommit**, **AWS CodePipeline**, **AWS CodeBuild**, and **AWS CodeDeploy**.
 
 ---
 
@@ -8,21 +10,22 @@ This learning project demonstrates how to deploy a responsive static website for
 1. [Project Overview](#project-overview)
 2. [Project Structure](#project-structure)
 3. [Architecture and Design](#architecture-and-design)
-4. [Infrastructure Deployment (CloudFormation)](#infrastructure-deployment-cloudformation)
-5. [Application Deployment (CodeDeploy)](#application-deployment-codedeploy)
-6. [Deployment Lifecycle Scripts](#deployment-lifecycle-scripts)
+4. [CI/CD Workflow](#cicd-workflow)
+5. [Infrastructure Provisioning (Cloud9 / AWS CLI)](#infrastructure-provisioning-cloud9--aws-cli)
+6. [Source Pushing & Pipeline Execution](#source-pushing--pipeline-execution)
 7. [Testing and Verification](#testing-and-verification)
-8. [Troubleshooting & Commands](#troubleshooting--commands)
+8. [Troubleshooting & Logs](#troubleshooting--logs)
+9. [AWS Academy Limitations](#aws-academy-limitations)
 
 ---
 
 ## Project Overview
 
-This project serves as a hands-on guide to understanding:
-- **AWS CloudFormation**: Creating and managing an EC2 instance, security group, and IAM configuration.
-- **AWS CodeDeploy**: Copying files and running lifecycle hooks on an EC2 instance.
-- **Systems Manager (SSM)**: Securely accessing the instance command-line console (without exposing port 22/SSH).
-- **Amazon Linux 2023 (AL2023)**: Running services on standard modern Linux AMIs.
+This project serves as a hands-on guide to implementing:
+*   **Infrastructure as Code**: Automating all resources (EC2, S3, CodeCommit, CodePipeline, CodeBuild, CodeDeploy) using a single CloudFormation template.
+*   **Git-Driven CI/CD**: Pushing changes to AWS CodeCommit triggers CodePipeline, which builds and deploys to the web server automatically.
+*   **Security (No SSH/Port 22)**: Relying on Systems Manager (SSM) Session Manager for EC2 console access and CodeCommit credential helpers instead of SSH keys.
+*   **Amazon Linux 2023**: Standard modern web hosting using Apache HTTP Server.
 
 ---
 
@@ -31,164 +34,184 @@ This project serves as a hands-on guide to understanding:
 ```text
 aws-restaurant-site/
 ├── cloudformation/
-│   └── template.yaml      # CloudFormation template for the EC2 instance & SGs
+│   └── template.yaml      # CloudFormation template (EC2, CodePipeline, CodeCommit, etc.)
 ├── site/
-│   ├── index.html         # HTML5 static CoffeeCode website
+│   ├── index.html         # Responsive HTML5 CoffeeCode website
 │   ├── styles.css         # Responsive CSS (warm coffee theme)
-│   └── images/
-│       └── hero.png       # Generated coffee shop hero banner
+│   └── images/            # Assets (coffee shop hero banner, etc.)
 ├── scripts/
-│   ├── before_install.sh  # Hooks: Installs Apache and cleans web root
-│   ├── after_install.sh   # Hooks: Restores correct file ownership/permissions
-│   └── start_server.sh    # Hooks: Starts and restarts Apache HTTP server
-├── appspec.yml            # CodeDeploy deployment specification file
-└── README.md              # This documentation file
+│   ├── before_install.sh  # CodeDeploy Hook: Installs Apache and cleans web root
+│   ├── after_install.sh   # CodeDeploy Hook: Sets owner and file/folder permissions
+│   └── start_server.sh    # CodeDeploy Hook: Enables and restarts Apache httpd
+├── appspec.yml            # CodeDeploy specification file
+├── buildspec.yml          # CodeBuild packaging configuration
+└── README.md              # Project documentation and guide
 ```
 
 ---
 
 ## Architecture and Design
 
-### 1. Security First (No SSH Required)
-This project is configured to run without opening Port 22 (SSH). Security groups are restricted to **Port 80 (HTTP)** inbound. Instead of SSH, we rely on **AWS Systems Manager (SSM) Session Manager** for all terminal access, which uses the instance profile credentials instead of cryptographic SSH keys.
+### 1. Security First
+This project runs without opening Port 22 (SSH). Security groups are restricted to **Port 80 (HTTP)** inbound. Instead of SSH, we use **AWS Systems Manager (SSM) Session Manager** for shell access, which uses IAM permissions instead of SSH keys.
 
 ### 2. Website Design
 The site utilizes a premium coffee shop design called **CoffeeCode** with a developer theme:
-- Built strictly with HTML5 and responsive vanilla CSS (no JS framework overhead).
-- Uses a rich, warm coffee palette (deep espresso brown, cream backdrops, caramel accents).
-- Contains programming puns on the menu items (e.g., *JavaScript Latte*, *Python Pour-Over*).
+*   Built strictly with HTML5 and responsive vanilla CSS (no JS framework overhead).
+*   Uses a rich, warm coffee palette (deep espresso brown, cream backdrops, caramel accents).
+*   Contains programming puns on the menu items (e.g., *JavaScript Latte*, *Python Pour-Over*).
 
 ---
 
-## Infrastructure Deployment (CloudFormation)
+## CI/CD Workflow
+
+```mermaid
+graph TD
+    A[Local Work] -->|Push| B(GitHub Repository)
+    B -->|Pull| C[AWS Cloud9 Environment]
+    C -->|Push| D(AWS CodeCommit Repository)
+    D -->|Poll Trigger| E(AWS CodePipeline)
+    E -->|1. Source| D
+    E -->|2. Build & Package| F(AWS CodeBuild)
+    F -->|Uploads Zip| G(S3 Artifact Bucket)
+    E -->|3. Deploy| H(AWS CodeDeploy)
+    H -->|Deploys to| I(Amazon EC2 Instance)
+```
+
+1.  **Local Edit**: Developer edits the code locally.
+2.  **GitHub Sync**: Developer pushes the code to GitHub.
+3.  **Cloud9 Import**: Inside AWS Cloud9, the developer pulls from GitHub.
+4.  **AWS Push**: The developer pushes from Cloud9 to AWS CodeCommit.
+5.  **CodePipeline Trigger**: Pushing to CodeCommit automatically triggers AWS CodePipeline.
+6.  **CodeBuild Execution**: CodePipeline invokes CodeBuild to package the source files.
+7.  **CodeDeploy Rollout**: CodeDeploy takes the build artifact, copies files from `site/` to `/var/www/html/` on the EC2 instance, and executes the lifecycle scripts.
+
+---
+
+## Infrastructure Provisioning (Run this in Cloud9)
+
+After pulling the project from GitHub into Cloud9, execute these commands to validate and provision the stack.
 
 ### 1. Template Validation
-To verify the template syntax before creating the stack, run:
 ```bash
 aws cloudformation validate-template --template-body file://cloudformation/template.yaml
 ```
 
 ### 2. Create the Stack
-To deploy the EC2 instance and security group, run:
 ```bash
 aws cloudformation create-stack \
-  --stack-name coffeecode-site-stack \
-  --template-body file://cloudformation/template.yaml
+  --stack-name coffeecode-pipeline-stack \
+  --template-body file://cloudformation/template.yaml \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
 ```
-> [!NOTE]
-> This template uses the default `LabInstanceProfile` parameter value, which is pre-created in AWS Academy Learner Labs. No custom IAM role creation is performed, making it compatible with restricted learner accounts out of the box.
 
-### 3. Retrieve Outputs
-Once the stack status is `CREATE_COMPLETE`, query the public URL and information:
+### 3. Monitor Provisioning
+```bash
+aws cloudformation wait stack-create-complete --stack-name coffeecode-pipeline-stack
+```
+
+### 4. Retrieve Outputs
+After the stack creation finishes, run this command to inspect details (including clone URL and website URL):
 ```bash
 aws cloudformation describe-stacks \
-  --stack-name coffeecode-site-stack \
-  --query "Stacks[0].Outputs"
+  --stack-name coffeecode-pipeline-stack \
+  --query "Stacks[0].Outputs" \
+  --output table
 ```
 
-### 4. Delete the Stack
-To clean up and delete the resources to avoid incurring ongoing costs:
+---
+
+## Source Pushing & Pipeline Execution (Run this in Cloud9)
+
+### 1. Configure CodeCommit Remote
+Configure the AWS credential helper for Git so you don't need username/password or SSH keys, and add CodeCommit as a remote repository:
 ```bash
-aws cloudformation delete-stack --stack-name coffeecode-site-stack
+git config --global credential.helper '!aws codecommit credential-helper $@'
+git config --global credential.UseHttpPath true
+
+# Retrieve CodeCommit Clone URL dynamically from CloudFormation outputs
+CODECOMMIT_URL=$(aws cloudformation describe-stacks \
+  --stack-name coffeecode-pipeline-stack \
+  --query "Stacks[0].Outputs[?OutputKey=='CodeCommitCloneUrlHttp'].OutputValue" \
+  --output text)
+
+git remote add codecommit $CODECOMMIT_URL
 ```
 
----
-
-## Application Deployment (CodeDeploy)
-
-CodeDeploy uses the `appspec.yml` file located at the root of the project to understand:
-1. Which files to copy and where to copy them.
-2. What shell scripts to run at different stages of the application lifecycle.
-
-### `appspec.yml` Mapping:
-```yaml
-version: 0.0
-os: linux
-files:
-  - source: /site
-    destination: /var/www/html
+### 2. Push Code
+Ensure the branch is named `main` and push the code:
+```bash
+git branch -M main
+git push -u codecommit main
 ```
-- **source**: `/site` directs CodeDeploy to copy everything inside the `site` directory of the bundle.
-- **destination**: `/var/www/html` is the directory where Apache looks for files to serve.
-
----
-
-## Deployment Lifecycle Scripts
-
-CodeDeploy runs scripts at specific moments in the application rollout.
-
-### 1. `before_install.sh` (BeforeInstall hook)
-- Checks if the Apache server (`httpd`) is installed. If not, it installs it via `dnf` (or falls back to `yum`).
-- Deletes any leftover or legacy files from `/var/www/html` to prevent clutter.
-
-### 2. `after_install.sh` (AfterInstall hook)
-- Sets correct ownership of the website files (`apache:apache`).
-- Adjusts directory permissions to `755` and file permissions to `644` so Apache can read and serve them.
-
-### 3. `start_server.sh` (ApplicationStart hook)
-- Enables the Apache service to start automatically on system boot.
-- Restarts Apache to load the new website contents.
+> [!NOTE]
+> Pushing to CodeCommit triggers CodePipeline. This will resolve the initial pipeline failure that occurred when the stack was created with an empty repository.
 
 ---
 
 ## Testing and Verification
 
-### 1. Initial State (Placeholder)
-Directly after CloudFormation finishes creating the instance (and before CodeDeploy runs), navigating to `http://<PublicDns>` or `http://<PublicIp>` will show the default placeholder page:
-```text
-Instance Successfully Provisioned!
-CodeDeploy Status: Awaiting the initial application deployment hook.
+### 1. Check Pipeline Status (Run this in Cloud9)
+Query the execution status of the pipeline:
+```bash
+aws codepipeline list-pipeline-executions --pipeline-name CoffeeCodePipeline --max-items 1
 ```
 
-### 2. Deployed State (CoffeeCode Site)
-After zip-bundling your repository, pushing it to S3, and executing a CodeDeploy deployment, refresh your browser at `http://<PublicDns>` to see the full, polished CoffeeCode developer site.
+### 2. Check CodeDeploy Status (Run this in Cloud9)
+Query the deployment status of CodeDeploy:
+```bash
+aws deploy list-deployments \
+  --application-name CoffeeCodeApplication \
+  --deployment-group-name CoffeeCodeDeploymentGroup \
+  --max-items 1
+```
+
+### 3. Access the Website
+Query the EC2 public DNS to test the website in your browser:
+```bash
+aws cloudformation describe-stacks \
+  --stack-name coffeecode-pipeline-stack \
+  --query "Stacks[0].Outputs[?OutputKey=='WebsiteURL'].OutputValue" \
+  --output text
+```
 
 ---
 
-## Troubleshooting & Commands
+## Troubleshooting & Logs
 
-If you need to connect to the instance to investigate logs or issues, connect using **SSM Session Manager** via the AWS Console or using the AWS CLI:
+If you need to connect to the web server to investigate errors, connect using **SSM Session Manager** (no SSH key needed):
 ```bash
-aws ssm start-session --target <Instance-ID>
+# Target the EC2 instance ID
+INSTANCE_ID=$(aws cloudformation describe-stacks \
+  --stack-name coffeecode-pipeline-stack \
+  --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" \
+  --output text)
+
+aws ssm start-session --target $INSTANCE_ID
 ```
 
-Once connected to the shell, you can use these useful commands:
-
-### Check Web Server Status
+### Useful CLI Commands (Run inside SSM Session)
 ```bash
-# Check if Apache is running
+# Check web server status
 sudo systemctl status httpd
 
-# Restart Apache manually
-sudo systemctl restart httpd
-
-# View Apache access logs
-tail -n 20 /var/log/httpd/access_log
-
-# View Apache error logs
+# View HTTP server logs
 tail -n 20 /var/log/httpd/error_log
-```
 
-### Check CodeDeploy Agent Status
-```bash
-# Check if CodeDeploy Agent is running
-sudo systemctl status codedeploy-agent
-
-# Restart CodeDeploy Agent
-sudo systemctl restart codedeploy-agent
-
-# View CodeDeploy Agent log files (highly useful for checking script printouts)
+# Check CodeDeploy agent logs
 tail -n 50 /var/log/aws/codedeploy-agent/codedeploy-agent.log
-```
 
-### Local Network Verification
-```bash
-# Verify local web server response
-curl -I http://localhost
-```
-
-### UserData Initialization Logs
-If the CodeDeploy agent fails to install altogether, inspect the script logs running on startup:
-```bash
+# Check UserData initialization logs (if CodeDeploy agent failed to install)
 cat /var/log/user-data.log
 ```
+
+---
+
+## AWS Academy Limitations
+
+*   **IAM Policies & Roles**: Creating custom IAM resources is prohibited in learner accounts. To prevent authorization failures, all pipeline stages reuse the pre-existing role `LabRole` (`arn:aws:iam::${AWS::AccountId}:role/LabRole`), and the EC2 instance uses `LabInstanceProfile`.
+*   **EventBridge Restrictions**: EventBridge rules to detect CodeCommit changes can be restricted. To circumvent this, the pipeline is configured with `PollForSourceChanges: true`, allowing CodePipeline to securely monitor changes directly.
+*   **Pipeline Limit**: AWS Academy accounts are restricted to limited resources. Always clean up and delete the stack when not in use:
+    ```bash
+    aws cloudformation delete-stack --stack-name coffeecode-pipeline-stack
+    ```

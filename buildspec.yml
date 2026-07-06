@@ -1,0 +1,15 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo "Validating project structure..."
+      - test -f site/index.html || (echo "Error: site/index.html not found!" && exit 1)
+  build:
+    commands:
+      - echo "Packaging application artifacts..."
+artifacts:
+  files:
+    - appspec.yml
+    - site/**/*
+    - scripts/**/*

@@ -31,4 +31,4 @@ else
     mkdir -p /var/www/html
 fi
 
-echo "=== BEFORE INSTALL HOOK COMPLETED SUCCESSFULY ==="
+echo "=== BEFORE INSTALL HOOK COMPLETED SUCCESSFULLY ==="
