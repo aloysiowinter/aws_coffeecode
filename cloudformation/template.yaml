@@ -22,27 +22,6 @@ Parameters:
       The name of the pre-existing IAM Instance Profile to attach to the EC2 instance.
       In AWS Academy Learner Labs, this profile is pre-created and named 'LabInstanceProfile'.
 
-  CodeCommitRepositoryName:
-    Type: String
-    Default: "CoffeeCode"
-    Description: The name of the existing AWS CodeCommit repository to track.
-
-  CodeCommitBranchName:
-    Type: String
-    Default: "main"
-    Description: The branch name of the repository to trigger the pipeline.
-
-  CodeDeployApplicationName:
-    Type: String
-    Default: "CoffeeCodeApplication"
-    Description: The name of the existing AWS CodeDeploy application to target.
-
-  CodeDeployDeploymentGroupName:
-    Type: String
-    Default: "CoffeeCodeDeploymentGroup"
-    Description: The name of the existing AWS CodeDeploy deployment group to target.
-
-
 Resources:
   # Security Group: Allow HTTP inbound from anywhere (Port 80)
   # Excludes SSH (Port 22) since Session Manager can be used instead
@@ -136,7 +115,7 @@ Resources:
               <div class="card">
                   <h1>Instance Successfully Provisioned!</h1>
                   <p>The EC2 instance is online and Apache is running.</p>
-                  <p><strong>CodeDeploy Status:</strong> Awaiting the initial application deployment deployment hook.</p>
+                  <p><strong>CodeDeploy Status:</strong> Awaiting the initial application deployment hook.</p>
                   <div class="status-badge">Ready for CodeDeploy</div>
               </div>
           </body>
@@ -184,7 +163,7 @@ Resources:
         - Key: Name
           Value: CoffeeCodeWebServer
 
-  # S3 Bucket for CodePipeline artifacts
+  # S3 Bucket for CodeDeploy artifacts
   ArtifactBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -195,46 +174,6 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
-  # AWS CodePipeline
-  CodePipelinePipeline:
-    Type: AWS::CodePipeline::Pipeline
-    Properties:
-      Name: CoffeeCodePipeline
-      RoleArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/LabRole"
-      ArtifactStore:
-        Type: S3
-        Location: !Ref ArtifactBucket
-      Stages:
-        - Name: Source
-          Actions:
-            - Name: SourceAction
-              ActionTypeId:
-                Category: Source
-                Owner: AWS
-                Version: "1"
-                Provider: CodeCommit
-              Configuration:
-                RepositoryName: !Ref CodeCommitRepositoryName
-                BranchName: !Ref CodeCommitBranchName
-                PollForSourceChanges: true
-              OutputArtifacts:
-                - Name: SourceArtifact
-              RunOrder: 1
-        - Name: Deploy
-          Actions:
-            - Name: DeployAction
-              ActionTypeId:
-                Category: Deploy
-                Owner: AWS
-                Version: "1"
-                Provider: CodeDeploy
-              Configuration:
-                ApplicationName: !Ref CodeDeployApplicationName
-                DeploymentGroupName: !Ref CodeDeployDeploymentGroupName
-              InputArtifacts:
-                - Name: SourceArtifact
-              RunOrder: 1
-
 Outputs:
   InstanceId:
     Description: The EC2 Instance ID
@@ -244,24 +183,12 @@ Outputs:
     Description: The Public IP Address of the Web Server
     Value: !GetAtt EC2Instance.PublicIp
 
-  PublicDns:
-    Description: The Public DNS of the Web Server
-    Value: !GetAtt EC2Instance.PublicDnsName
-
   WebsiteURL:
     Description: The URL to access the deployed CoffeeCode website
     Value: !Sub
       - "http://${PublicDnsName}"
       - PublicDnsName: !GetAtt EC2Instance.PublicDnsName
 
-  CodeCommitCloneUrlHttp:
-    Description: "The HTTP Clone URL for the CodeCommit repository"
-    Value: !Sub "https://git-codecommit.${AWS::Region}.amazonaws.com/v1/repos/${CodeCommitRepositoryName}"
-
-  CodePipelineName:
-    Description: "The name of the CodePipeline pipeline"
-    Value: !Ref CodePipelinePipeline
-
-  CodeDeployApplicationName:
-    Description: "The name of the CodeDeploy application"
-    Value: !Ref CodeDeployApplicationName
+  ArtifactBucketName:
+    Description: The name of the S3 artifact bucket created for CodeDeploy zip packages
+    Value: !Ref ArtifactBucket
