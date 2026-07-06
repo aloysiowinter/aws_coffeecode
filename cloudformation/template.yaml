@@ -24,8 +24,8 @@ Parameters:
 
   CodeCommitRepositoryName:
     Type: String
-    Default: "CoffeeCodeRepository"
-    Description: The name of the AWS CodeCommit repository to create and track.
+    Default: "CoffeeCode"
+    Description: The name of the existing AWS CodeCommit repository to track.
 
   CodeCommitBranchName:
     Type: String
@@ -174,13 +174,6 @@ Resources:
         - Key: Name
           Value: CoffeeCodeWebServer
 
-  # AWS CodeCommit Repository
-  CodeCommitRepository:
-    Type: AWS::CodeCommit::Repository
-    Properties:
-      RepositoryName: !Ref CodeCommitRepositoryName
-      RepositoryDescription: "CodeCommit repository hosting the CoffeeCode project"
-
   # S3 Bucket for CodePipeline artifacts
   ArtifactBucket:
     Type: AWS::S3::Bucket
@@ -248,7 +241,7 @@ Resources:
                 Version: "1"
                 Provider: CodeCommit
               Configuration:
-                RepositoryName: !GetAtt CodeCommitRepository.Name
+                RepositoryName: !Ref CodeCommitRepositoryName
                 BranchName: !Ref CodeCommitBranchName
                 PollForSourceChanges: true
               OutputArtifacts:
@@ -305,7 +298,7 @@ Outputs:
 
   CodeCommitCloneUrlHttp:
     Description: "The HTTP Clone URL for the CodeCommit repository"
-    Value: !GetAtt CodeCommitRepository.CloneUrlHttp
+    Value: !Sub "https://git-codecommit.${AWS::Region}.amazonaws.com/v1/repos/${CodeCommitRepositoryName}"
 
   CodePipelineName:
     Description: "The name of the CodePipeline pipeline"
